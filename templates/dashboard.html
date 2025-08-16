@@ -1,0 +1,476 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - {{ channel_name }} | Employee Engagement Pulse{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-md-6">
+        <h2>📈 {{ channel_name }} Dashboard</h2>
+        <p class="text-muted">Week of {{ week_start }}</p>
+    </div>
+    <div class="col-md-6 text-end">
+        <!-- Channel & Week Selector -->
+        <form method="get" class="d-inline-flex gap-2">
+            <select name="channel_id" class="form-select" style="width: auto;" onchange="this.form.submit()">
+                {% for channel in available_channels %}
+                <option value="{{ channel.id }}" {% if channel.id == current_channel %}selected{% endif %}>
+                    #{{ channel.name }}
+                </option>
+                {% endfor %}
+            </select>
+            
+            <input type="date" name="week" value="{{ week_start }}" class="form-control" style="width: auto;" onchange="this.form.submit()">
+            
+            <div class="btn-group" role="group">
+                <button type="button" class="btn btn-outline-primary" onclick="exportPDF()">
+                    📄 Export PDF
+                </button>
+                <button type="button" class="btn btn-outline-secondary" onclick="downloadCSV()">
+                    📊 CSV Data
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% if weekly_metrics %}
+<!-- KPI Cards -->
+<div class="row mb-4">
+    <div class="col-md-3">
+        <div class="card bg-light">
+            <div class="card-body text-center">
+                <h5 class="card-title">Mean Sentiment</h5>
+                <h3 class="card-text sentiment-score" data-score="{{ weekly_metrics.mean_sent }}">
+                    {{ "%.2f"|format(weekly_metrics.mean_sent) }}
+                </h3>
+                <small class="text-muted">{{ weekly_metrics.sent_trend }}</small>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-3">
+        <div class="card bg-light">
+            <div class="card-body text-center">
+                <h5 class="card-title">Negative Ratio</h5>
+                <h3 class="card-text">{{ "%.1f"|format(weekly_metrics.neg_ratio * 100) }}%</h3>
+                <small class="text-muted">{{ weekly_metrics.neg_trend }}</small>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-3">
+        <div class="card bg-light">
+            <div class="card-body text-center">
+                <h5 class="card-title">After Hours</h5>
+                <h3 class="card-text">{{ "%.1f"|format(weekly_metrics.after_hours_ratio * 100) }}%</h3>
+                <small class="text-muted">{{ weekly_metrics.activity_trend }}</small>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-3">
+        <div class="card bg-light">
+            <div class="card-body text-center">
+                <h5 class="card-title">Burnout Risk</h5>
+                <h3 class="card-text">
+                    <span class="badge bg-{{ 'danger' if weekly_metrics.burnout_level == 'High' else 'warning' if weekly_metrics.burnout_level == 'Watch' else 'success' }} fs-6">
+                        {{ weekly_metrics.burnout_score }}/100
+                    </span>
+                </h3>
+                <small class="text-muted">{{ weekly_metrics.burnout_level }}</small>
+                <button type="button" class="btn btn-sm btn-outline-info" onclick="showBurnoutBreakdown()" title="Why this score?">?</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row mb-4">
+    <!-- Daily Sentiment Trend -->
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">📈 Daily Mood Trend</h5>
+            </div>
+            <div class="card-body">
+                <canvas id="sentimentChart" height="200"></canvas>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Positive/Negative Distribution -->
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">😊😞 Sentiment Distribution</h5>
+            </div>
+            <div class="card-body">
+                <canvas id="distributionChart" height="200"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <!-- After Hours Activity -->
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">🕐 After Hours Activity</h5>
+            </div>
+            <div class="card-body">
+                <canvas id="afterHoursChart" height="200"></canvas>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Emoji Reactions -->
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">😀 Reaction Heatmap</h5>
+            </div>
+            <div class="card-body">
+                <div class="row text-center">
+                    <div class="col-6">
+                        <h4 class="text-success">{{ weekly_metrics.emoji_pos }}</h4>
+                        <small>Positive Reactions</small>
+                    </div>
+                    <div class="col-6">
+                        <h4 class="text-danger">{{ weekly_metrics.emoji_neg }}</h4>
+                        <small>Negative Reactions</small>
+                    </div>
+                </div>
+                
+                {% if weekly_metrics.emoji_pos + weekly_metrics.emoji_neg > 0 %}
+                <div class="progress mt-3" style="height: 20px;">
+                    {% set total_reactions = weekly_metrics.emoji_pos + weekly_metrics.emoji_neg %}
+                    {% set pos_percent = (weekly_metrics.emoji_pos / total_reactions * 100)|round(1) %}
+                    <div class="progress-bar bg-success" style="width: {{ pos_percent }}%">
+                        {{ pos_percent }}%
+                    </div>
+                    <div class="progress-bar bg-danger" style="width: {{ 100 - pos_percent }}%">
+                        {{ 100 - pos_percent }}%
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Insights and Keywords Row -->
+<div class="row mb-4">
+    <!-- Top Themes -->
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">🏷️ Top Themes</h5>
+            </div>
+            <div class="card-body">
+                {% if weekly_metrics.top_keywords %}
+                <div class="mb-3">
+                    {% for keyword in weekly_metrics.top_keywords[:8] %}
+                    <span class="badge bg-secondary me-1 mb-1">{{ keyword }}</span>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="text-muted">No keywords available</p>
+                {% endif %}
+                
+                <small class="text-muted">
+                    Most frequently mentioned terms this week
+                </small>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Weekly Activity -->
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">💬 Activity Summary</h5>
+            </div>
+            <div class="card-body">
+                <div class="row text-center">
+                    <div class="col-4">
+                        <h5>{{ weekly_metrics.msg_count }}</h5>
+                        <small class="text-muted">Messages</small>
+                    </div>
+                    <div class="col-4">
+                        <h5>{{ "%.1f"|format(weekly_metrics.pos_ratio * 100) }}%</h5>
+                        <small class="text-muted">Positive</small>
+                    </div>
+                    <div class="col-4">
+                        <h5>{{ weekly_metrics.emoji_pos + weekly_metrics.emoji_neg }}</h5>
+                        <small class="text-muted">Reactions</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Insights Panel -->
+{% if insights %}
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0">💡 Weekly Insights</h5>
+                <small class="text-muted">Generated by {{ insights.generated_by }}</small>
+            </div>
+            <div class="card-body">
+                {% if insights.summary_md %}
+                <div class="mb-3">
+                    <h6>📊 Pulse Summary</h6>
+                    <p>{{ insights.summary_md }}</p>
+                </div>
+                {% endif %}
+                
+                {% if insights.risks_md %}
+                <div class="mb-3">
+                    <h6>⚠️ Risks & Burnout</h6>
+                    <div>{{ insights.risks_md | safe }}</div>
+                </div>
+                {% endif %}
+                
+                {% if insights.actions_md %}
+                <div class="mb-3">
+                    <h6>🎯 Suggested Actions</h6>
+                    <div>{{ insights.actions_md | safe }}</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% else %}
+<!-- No Data Available -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-body text-center py-5">
+                <h4 class="text-muted">No data available for this week</h4>
+                <p class="text-muted">
+                    Try selecting a different week or ensure data ingestion is running.
+                </p>
+                <a href="{{ url_for('settings') }}" class="btn btn-primary">Configure Channels</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Burnout Breakdown Modal -->
+<div class="modal fade" id="burnoutModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Burnout Score Breakdown</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                {% if weekly_metrics %}
+                <p>The burnout score is calculated from multiple factors:</p>
+                <ul>
+                    <li><strong>Negative Sentiment (35%):</strong> {{ "%.1f"|format(weekly_metrics.burnout_components.s1 * 100) }}%</li>
+                    <li><strong>After Hours Activity (25%):</strong> {{ "%.1f"|format(weekly_metrics.burnout_components.s2 * 100) }}%</li>
+                    <li><strong>Sentiment Drop Flag (20%):</strong> {{ "%.1f"|format(weekly_metrics.burnout_components.s3 * 100) }}%</li>
+                    <li><strong>Negative Reactions (10%):</strong> {{ "%.1f"|format(weekly_metrics.burnout_components.s4 * 100) }}%</li>
+                    <li><strong>Thread Complexity (10%):</strong> {{ "%.1f"|format(weekly_metrics.burnout_components.s5 * 100) }}%</li>
+                </ul>
+                
+                <div class="mt-3">
+                    <strong>Risk Levels:</strong>
+                    <ul>
+                        <li><span class="badge bg-success">0-49</span> Normal</li>
+                        <li><span class="badge bg-warning">50-69</span> Watch</li>
+                        <li><span class="badge bg-danger">70-100</span> High Risk</li>
+                    </ul>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Chart data from server
+const dailyData = {{ daily_metrics | safe }};
+const weeklyData = {{ weekly_metrics | tojson | safe }};
+
+// Initialize charts when page loads
+document.addEventListener('DOMContentLoaded', function() {
+    initCharts();
+    updateSentimentColors();
+});
+
+function initCharts() {
+    // Daily Sentiment Chart
+    if (dailyData && dailyData.length > 0) {
+        const ctx1 = document.getElementById('sentimentChart').getContext('2d');
+        new Chart(ctx1, {
+            type: 'line',
+            data: {
+                labels: dailyData.map(d => new Date(d.date).toLocaleDateString()),
+                datasets: [{
+                    label: 'Sentiment Score',
+                    data: dailyData.map(d => d.mean_sent),
+                    borderColor: '#0d6efd',
+                    backgroundColor: 'rgba(13, 110, 253, 0.1)',
+                    tension: 0.3,
+                    fill: true
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        min: -1,
+                        max: 1,
+                        ticks: {
+                            callback: function(value) {
+                                return value.toFixed(1);
+                            }
+                        }
+                    }
+                },
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                }
+            }
+        });
+
+        // Sentiment Distribution Chart
+        const ctx2 = document.getElementById('distributionChart').getContext('2d');
+        new Chart(ctx2, {
+            type: 'bar',
+            data: {
+                labels: dailyData.map(d => new Date(d.date).toLocaleDateString()),
+                datasets: [{
+                    label: 'Positive',
+                    data: dailyData.map(d => d.pos_ratio * 100),
+                    backgroundColor: '#198754'
+                }, {
+                    label: 'Negative', 
+                    data: dailyData.map(d => d.neg_ratio * 100),
+                    backgroundColor: '#dc3545'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: {
+                        stacked: true
+                    },
+                    y: {
+                        stacked: true,
+                        max: 100,
+                        ticks: {
+                            callback: function(value) {
+                                return value + '%';
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        // After Hours Chart
+        const ctx3 = document.getElementById('afterHoursChart').getContext('2d');
+        new Chart(ctx3, {
+            type: 'bar',
+            data: {
+                labels: dailyData.map(d => new Date(d.date).toLocaleDateString()),
+                datasets: [{
+                    label: 'After Hours %',
+                    data: dailyData.map(d => d.after_hours_ratio * 100),
+                    backgroundColor: '#fd7e14'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        max: 100,
+                        ticks: {
+                            callback: function(value) {
+                                return value + '%';
+                            }
+                        }
+                    }
+                },
+                plugins: {
+                    legend: {
+                        display: false
+                    }
+                }
+            }
+        });
+    }
+}
+
+function updateSentimentColors() {
+    document.querySelectorAll('.sentiment-score').forEach(el => {
+        const score = parseFloat(el.dataset.score);
+        if (score > 0.2) {
+            el.className += ' text-success';
+        } else if (score < -0.2) {
+            el.className += ' text-danger';
+        } else {
+            el.className += ' text-secondary';
+        }
+    });
+}
+
+function showBurnoutBreakdown() {
+    new bootstrap.Modal(document.getElementById('burnoutModal')).show();
+}
+
+function exportPDF() {
+    const params = new URLSearchParams(window.location.search);
+    const channelId = params.get('channel_id') || '{{ current_channel }}';
+    const week = params.get('week') || '{{ week_start }}';
+    
+    // Create form and submit
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '/export/pdf';
+    
+    const channelInput = document.createElement('input');
+    channelInput.type = 'hidden';
+    channelInput.name = 'channel_id';
+    channelInput.value = channelId;
+    
+    const weekInput = document.createElement('input');
+    weekInput.type = 'hidden';
+    weekInput.name = 'week';
+    weekInput.value = week;
+    
+    form.appendChild(channelInput);
+    form.appendChild(weekInput);
+    document.body.appendChild(form);
+    form.submit();
+    document.body.removeChild(form);
+}
+
+function downloadCSV() {
+    const params = new URLSearchParams(window.location.search);
+    const channelId = params.get('channel_id') || '{{ current_channel }}';
+    const week = params.get('week') || '{{ week_start }}';
+    
+    window.location.href = `/export/csv?channel_id=${channelId}&week=${week}`;
+}
+</script>
+{% endblock %}

@@ -1,0 +1,365 @@
+{% extends "base.html" %}
+
+{% block title %}Settings | Employee Engagement Pulse{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8">
+        <h2>⚙️ Settings</h2>
+        <p class="text-muted">Configure channels, privacy settings, and analysis options</p>
+    </div>
+    <div class="col-md-4 text-end">
+        <button type="button" class="btn btn-outline-info" onclick="refreshChannels()" id="refreshBtn">
+            🔄 Refresh Channels
+        </button>
+    </div>
+</div>
+
+<div class="row">
+    <!-- Channel Configuration -->
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">📺 Channel Configuration</h5>
+            </div>
+            <div class="card-body">
+                <form method="post" action="{{ url_for('settings') }}">
+                    <input type="hidden" name="action" value="update_channels">
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Available Channels</label>
+                        <div id="channelList" style="max-height: 300px; overflow-y: auto;">
+                            {% if available_channels %}
+                                {% for channel in available_channels %}
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" 
+                                           name="enabled_channels" value="{{ channel.id }}"
+                                           id="channel_{{ channel.id }}"
+                                           {% if channel.is_enabled %}checked{% endif %}>
+                                    <label class="form-check-label" for="channel_{{ channel.id }}">
+                                        <strong>#{{ channel.name }}</strong>
+                                        {% if channel.is_private %}
+                                            <span class="badge bg-secondary">Private</span>
+                                        {% endif %}
+                                        <br>
+                                        <small class="text-muted">{{ channel.id }}</small>
+                                    </label>
+                                </div>
+                                {% endfor %}
+                            {% else %}
+                                <div class="text-muted">
+                                    <p>No channels available. Make sure:</p>
+                                    <ul>
+                                        <li>Slack tokens are configured correctly</li>
+                                        <li>Bot is added to the channels you want to monitor</li>
+                                    </ul>
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary">Save Channel Selection</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Analysis Settings -->
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">🧠 Analysis Settings</h5>
+            </div>
+            <div class="card-body">
+                <form method="post" action="{{ url_for('settings') }}">
+                    <input type="hidden" name="action" value="update_analysis">
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Team Timezone</label>
+                        <select name="team_timezone" class="form-select">
+                            {% for tz in timezones %}
+                            <option value="{{ tz }}" {% if tz == current_settings.team_timezone %}selected{% endif %}>
+                                {{ tz }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                        <small class="text-muted">Used for after-hours calculation</small>
+                    </div>
+                    
+                    <div class="row mb-3">
+                        <div class="col-6">
+                            <label class="form-label">Work Start Time</label>
+                            <input type="time" name="work_hours_start" class="form-control" 
+                                   value="{{ current_settings.work_hours_start }}">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">Work End Time</label>
+                            <input type="time" name="work_hours_end" class="form-control" 
+                                   value="{{ current_settings.work_hours_end }}">
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="enable_hf_model" 
+                                   id="enableHF" {% if current_settings.enable_hf_model %}checked{% endif %}>
+                            <label class="form-check-label" for="enableHF">
+                                Enable Advanced Sentiment Model
+                            </label>
+                            <small class="form-text text-muted d-block">
+                                Uses HuggingFace transformer for better accuracy (requires more resources)
+                            </small>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Insights Provider</label>
+                        <select name="insights_provider" class="form-select">
+                            <option value="ollama" {% if current_settings.insights_provider == 'ollama' %}selected{% endif %}>
+                                Ollama (Local LLM)
+                            </option>
+                            <option value="none" {% if current_settings.insights_provider == 'none' %}selected{% endif %}>
+                                Rule-based Only
+                            </option>
+                        </select>
+                        <small class="text-muted">
+                            Ollama requires local installation and model download
+                        </small>
+                    </div>
+                    
+                    {% if current_settings.insights_provider == 'ollama' %}
+                    <div class="mb-3">
+                        <label class="form-label">Ollama Model</label>
+                        <input type="text" name="ollama_model" class="form-control" 
+                               value="{{ current_settings.ollama_model }}"
+                               placeholder="qwen2.5:7b-instruct">
+                        <small class="text-muted">
+                            Model name for insights generation
+                        </small>
+                    </div>
+                    {% endif %}
+                    
+                    <button type="submit" class="btn btn-primary">Save Analysis Settings</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4">
+    <!-- Privacy Settings -->
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">🔒 Privacy Settings</h5>
+            </div>
+            <div class="card-body">
+                <form method="post" action="{{ url_for('settings') }}">
+                    <input type="hidden" name="action" value="update_privacy">
+                    
+                    <div class="mb-3">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="anonymize_data" 
+                                   id="anonymizeData" {% if current_settings.anonymize_data %}checked{% endif %}>
+                            <label class="form-check-label" for="anonymizeData">
+                                Anonymize User Data
+                            </label>
+                            <small class="form-text text-muted d-block">
+                                Replace user names with generic identifiers in reports
+                            </small>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Exclusion Keywords</label>
+                        <textarea name="exclusion_keywords" class="form-control" rows="3" 
+                                  placeholder="confidential, oncall-secrets, private">{{ current_settings.exclusion_keywords | join(', ') }}</textarea>
+                        <small class="text-muted">
+                            Messages containing these keywords will be skipped (comma-separated)
+                        </small>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary">Save Privacy Settings</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Security Settings -->
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">🔐 Security Settings</h5>
+            </div>
+            <div class="card-body">
+                <form method="post" action="{{ url_for('settings') }}">
+                    <input type="hidden" name="action" value="update_security">
+                    
+                    <div class="mb-3">
+                        <label class="form-label">Dashboard Access Token</label>
+                        <div class="input-group">
+                            <input type="password" name="dashboard_token" class="form-control" 
+                                   placeholder="Enter new token or leave empty to keep current"
+                                   id="tokenInput">
+                            <button class="btn btn-outline-secondary" type="button" onclick="toggleTokenVisibility()">
+                                👁️
+                            </button>
+                            <button class="btn btn-outline-primary" type="button" onclick="generateToken()">
+                                🎲 Generate
+                            </button>
+                        </div>
+                        <small class="text-muted">
+                            Required for dashboard access. Current token: 
+                            {% if current_settings.dashboard_token %}
+                                <code>{{ current_settings.dashboard_token[:8] }}...</code>
+                            {% else %}
+                                <span class="text-warning">Not set</span>
+                            {% endif %}
+                        </small>
+                    </div>
+                    
+                    <button type="submit" class="btn btn-primary">Update Security Settings</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- System Status -->
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="card-title mb-0">📊 System Status</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-3">
+                        <div class="text-center">
+                            <h4>{{ system_status.messages_count }}</h4>
+                            <small class="text-muted">Total Messages</small>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="text-center">
+                            <h4>{{ system_status.daily_aggs_count }}</h4>
+                            <small class="text-muted">Daily Aggregations</small>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="text-center">
+                            <h4>{{ system_status.weekly_aggs_count }}</h4>
+                            <small class="text-muted">Weekly Aggregations</small>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="text-center">
+                            <h4>{{ system_status.insights_count }}</h4>
+                            <small class="text-muted">Generated Insights</small>
+                        </div>
+                    </div>
+                </div>
+                
+                <hr>
+                
+                <div class="row">
+                    <div class="col-md-6">
+                        <h6>Configuration Status</h6>
+                        <ul class="list-unstyled">
+                            <li>
+                                {% if system_status.slack_configured %}
+                                    <span class="text-success">✅</span>
+                                {% else %}
+                                    <span class="text-danger">❌</span>
+                                {% endif %}
+                                Slack Integration
+                            </li>
+                            <li>
+                                {% if system_status.channels_configured %}
+                                    <span class="text-success">✅</span>
+                                {% else %}
+                                    <span class="text-warning">⚠️</span>
+                                {% endif %}
+                                Channels Configured ({{ system_status.enabled_channels_count }})
+                            </li>
+                            <li>
+                                {% if system_status.hf_model_available %}
+                                    <span class="text-success">✅</span>
+                                {% else %}
+                                    <span class="text-warning">⚠️</span>
+                                {% endif %}
+                                Advanced Sentiment Model
+                            </li>
+                            <li>
+                                {% if system_status.ollama_available %}
+                                    <span class="text-success">✅</span>
+                                {% else %}
+                                    <span class="text-warning">⚠️</span>
+                                {% endif %}
+                                Ollama LLM
+                            </li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h6>Recent Activity</h6>
+                        <ul class="list-unstyled">
+                            <li><small>Last message: {{ system_status.last_message_date or 'Never' }}</small></li>
+                            <li><small>Last daily agg: {{ system_status.last_daily_agg_date or 'Never' }}</small></li>
+                            <li><small>Last weekly agg: {{ system_status.last_weekly_agg_date or 'Never' }}</small></li>
+                            <li><small>Last insight: {{ system_status.last_insight_date or 'Never' }}</small></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function refreshChannels() {
+    const btn = document.getElementById('refreshBtn');
+    const originalText = btn.innerHTML;
+    btn.innerHTML = '🔄 Refreshing...';
+    btn.disabled = true;
+    
+    // Simulate refresh (in real implementation, this would be an HTMX call)
+    setTimeout(() => {
+        location.reload();
+    }, 1000);
+}
+
+function toggleTokenVisibility() {
+    const input = document.getElementById('tokenInput');
+    if (input.type === 'password') {
+        input.type = 'text';
+    } else {
+        input.type = 'password';
+    }
+}
+
+function generateToken() {
+    // Generate a random token
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    let token = '';
+    for (let i = 0; i < 32; i++) {
+        token += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    document.getElementById('tokenInput').value = token;
+}
+
+// Dynamic form updates
+document.querySelector('select[name="insights_provider"]').addEventListener('change', function() {
+    const ollamaModelDiv = document.querySelector('div:has(input[name="ollama_model"])');
+    if (ollamaModelDiv) {
+        if (this.value === 'ollama') {
+            ollamaModelDiv.style.display = 'block';
+        } else {
+            ollamaModelDiv.style.display = 'none';
+        }
+    }
+});
+</script>
+{% endblock %}
